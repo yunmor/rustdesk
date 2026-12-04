@@ -322,7 +322,13 @@ impl PrivacyModeImpl {
     }
 
     #[inline]
-    fn default_display_modes() -> Vec<MonitorMode> {
+    fn default_display_modes(&self) -> Vec<MonitorMode> {
+        if self.impl_key == super::SINGLE_VIRTUAL_DISPLAY {
+            return [(1920, 1080), (1600, 900), (1280, 720), (2560, 1440)]
+                .into_iter()
+                .map(|(width, height)| MonitorMode { width, height, sync: 60 })
+                .collect();
+        }
         vec![MonitorMode {
             width: 1920,
             height: 1080,
@@ -337,7 +343,7 @@ impl PrivacyModeImpl {
     pub fn ensure_virtual_display(&mut self, is_async_mode: bool) -> ResultType<()> {
         if self.virtual_displays.is_empty() {
             let displays =
-                virtual_display_manager::plug_in_peer_request(vec![Self::default_display_modes()])?;
+                virtual_display_manager::plug_in_peer_request(vec![self.default_display_modes()])?;
             if is_async_mode {
                 thread::sleep(Duration::from_secs(1));
             }
@@ -409,7 +415,7 @@ impl PrivacyModeImpl {
         let is_virtual_display_added = self.virtual_displays_added.len() > 0;
         if is_virtual_display_added {
             self.restore_plug_out_monitor();
-        } else {
+        } else if self.impl_key != super::SINGLE_VIRTUAL_DISPLAY {
             // https://github.com/rustdesk/rustdesk/pull/12114#issuecomment-2983054370
             // No virtual displays added, we need to change the display combination to force the display settings to be reloaded.
             // This function changes the user behavior of the virtual displays.
@@ -466,7 +472,11 @@ impl PrivacyMode for PrivacyModeImpl {
             return Ok(true);
         }
         self.set_displays();
-        if self.displays.is_empty() {
+        let single_display = self.impl_key == super::SINGLE_VIRTUAL_DISPLAY;
+        if single_display && self.virtual_displays.len() > 1 {
+            bail!("Remove extra virtual displays before enabling single display mode.");
+        }
+        if self.displays.is_empty() && !(single_display && self.virtual_displays.len() == 1) {
             log::debug!("{}", NO_PHYSICAL_DISPLAYS);
             bail!(NO_PHYSICAL_DISPLAYS);
         }
@@ -481,6 +491,10 @@ impl PrivacyMode for PrivacyModeImpl {
         if guard.virtual_displays.is_empty() {
             log::debug!("No virtual displays");
             bail!("No virtual displays.");
+        }
+
+        if single_display && guard.virtual_displays.len() != 1 {
+            bail!("Single display mode requires exactly one virtual display.");
         }
 
         let reg_connectivity_1 = reg_display_settings::read_reg_connectivity()?;
@@ -507,10 +521,16 @@ impl PrivacyMode for PrivacyModeImpl {
         };
 
         // OpenInputDesktop and block the others' input ?
+        if single_display {
+            // Keep the provisioned display available for the next connection.
+            guard.virtual_displays_added.clear();
+        }
         guard.conn_id = conn_id;
         guard.succeeded = true;
 
-        allow_err!(super::win_input::hook());
+        if !single_display {
+            allow_err!(super::win_input::hook());
+        }
 
         Ok(true)
     }
@@ -521,7 +541,9 @@ impl PrivacyMode for PrivacyModeImpl {
         state: Option<PrivacyModeState>,
     ) -> ResultType<()> {
         self.check_off_conn_id(conn_id)?;
-        super::win_input::unhook()?;
+        if self.impl_key != super::SINGLE_VIRTUAL_DISPLAY {
+            super::win_input::unhook()?;
+        }
         let _tmp_ignore_changed_holder = crate::display_service::temp_ignore_displays_changed();
         self.restore();
         // We need to force restore the registry connectivity.
@@ -533,7 +555,7 @@ impl PrivacyMode for PrivacyModeImpl {
                 allow_err!(super::set_privacy_mode_state(
                     conn_id,
                     state,
-                    PRIVACY_MODE_IMPL.to_string(),
+                    self.impl_key.clone(),
                     1_000
                 ));
             }

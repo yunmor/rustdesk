@@ -5207,7 +5207,9 @@ impl Connection {
                             5_000,
                         );
                         if err_msg.is_empty() {
-                            privacy_mode::close_other_remote_connections_for_privacy(self.inner.id);
+                            if impl_key != privacy_mode::SINGLE_VIRTUAL_DISPLAY {
+                                privacy_mode::close_other_remote_connections_for_privacy(self.inner.id);
+                            }
                             crate::common::make_privacy_mode_msg(
                                 back_notification::PrivacyModeState::PrvOnSucceeded,
                                 impl_key,

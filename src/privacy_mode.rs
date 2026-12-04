@@ -40,6 +40,7 @@ pub const NO_PHYSICAL_DISPLAYS: &'static str = "no_need_privacy_mode_no_physical
 pub const PRIVACY_MODE_IMPL_WIN_MAG: &str = "privacy_mode_impl_mag";
 pub const PRIVACY_MODE_IMPL_WIN_EXCLUDE_FROM_CAPTURE: &str =
     "privacy_mode_impl_exclude_from_capture";
+pub const SINGLE_VIRTUAL_DISPLAY: &str = "single_virtual_display";
 pub const PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY: &str = "privacy_mode_impl_virtual_display";
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -163,6 +164,9 @@ lazy_static::lazy_static! {
                 });
             }
 
+            map.insert(SINGLE_VIRTUAL_DISPLAY, |impl_key| {
+                Box::new(win_virtual_display::PrivacyModeImpl::new(impl_key))
+            });
             map.insert(win_virtual_display::PRIVACY_MODE_IMPL, |impl_key: &str| {
                     Box::new(win_virtual_display::PrivacyModeImpl::new(impl_key))
                 });
@@ -369,6 +373,7 @@ pub fn get_supported_privacy_mode_impl() -> Vec<(&'static str, &'static str)> {
         }
 
         if is_installed() && crate::platform::windows::is_self_service_running() {
+            vec_impls.push((SINGLE_VIRTUAL_DISPLAY, "Single virtual display"));
             vec_impls.push((
                 PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY,
                 "privacy_mode_impl_virtual_display_tip",

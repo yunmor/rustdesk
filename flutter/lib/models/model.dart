@@ -109,118 +109,28 @@ class FfiModel with ChangeNotifier {
   PeerInfo _pi = PeerInfo();
   int? lastUserDisplay;
   static const _auto1080pOption = 'auto-1080p-virtual-display';
-  static const _auto1080pDisplayOption = 'auto-1080p-display-name';
+  static const _singleDisplayImpl = 'single_virtual_display';
   final auto1080p = false.obs;
-  bool _preparing1080p = false;
 
-  bool get supportsAuto1080p =>
-      isWindows && _pi.platform == kPeerPlatformWindows &&
-      _pi.isInstalled && (_pi.isRustDeskIdd || _pi.isAmyuniIdd);
+  bool get supportsAuto1080p {
+    final modes = _pi.platformAdditions[kPlatformAdditionsSupportedPrivacyModeImpl];
+    return isWindows && _pi.platform == kPeerPlatformWindows && _pi.isInstalled &&
+        modes is List && modes.any((mode) =>
+            mode is List && mode.isNotEmpty && mode.first == _singleDisplayImpl);
+  }
 
   Future<void> setAuto1080p(bool enabled) async {
     await bind.sessionSetFlutterOption(
         sessionId: sessionId, k: _auto1080pOption, v: enabled ? 'Y' : 'N');
     auto1080p.value = enabled;
-    if (enabled) await _prepare1080pDisplay();
-  }
-
-  Future<bool> _prepare1080pDisplay() async {
     final ffi = parent.target;
     if (ffi == null || ffi.closed || !supportsAuto1080p || !keyboard ||
-        viewOnly || _preparing1080p || ffi.connType != ConnType.defaultConn ||
-        PrivacyModeState.find(ffi.id).isNotEmpty) return false;
-
-    _preparing1080p = true;
-    try {
-      var knownName = _pi.isAmyuniIdd
-          ? await bind.sessionGetFlutterOption(
-                  sessionId: sessionId, k: _auto1080pDisplayOption) ??
-              ''
-          : '';
-      final existingNames = _pi.displays.map((d) => d.name).toSet();
-      var creatingAmyuni = false;
-      int virtualIndex() {
-        if (_pi.isAmyuniIdd) {
-          if (_pi.amyuniVirtualDisplayCount == 0) return -1;
-          if (creatingAmyuni) {
-            final additions = _pi.displays.where((display) =>
-                display.name.isNotEmpty &&
-                !existingNames.contains(display.name)).toList();
-            if (additions.length != 1) return -1;
-            knownName = additions.single.name;
-          }
-          if (knownName.isEmpty) return -1;
-          return _pi.displays.indexWhere((display) => display.name == knownName);
-        }
-        final current = _pi.currentDisplay;
-        if (current >= 0 && current < _pi.displays.length &&
-            _pi.displays[current].isVirtualDisplayResolution) {
-          return current;
-        }
-        return _pi.displays.indexWhere((d) => d.isVirtualDisplayResolution);
-      }
-
-      bool isActive() => !ffi.closed && auto1080p.value && keyboard && !viewOnly;
-      var index = virtualIndex();
-      if (index < 0) {
-        if (_pi.isAmyuniIdd) {
-          if (_pi.amyuniVirtualDisplayCount > 0 || existingNames.contains('') ||
-              existingNames.isEmpty) {
-            showToast(translate('Remove the existing virtual display before enabling automatic 1080p'));
-            return false;
-          }
-          creatingAmyuni = true;
-          await bind.sessionToggleVirtualDisplay(
-              sessionId: sessionId, index: 0, on: true);
-        } else if (_pi.RustDeskVirtualDisplays.isEmpty) {
-          await bind.sessionToggleVirtualDisplay(
-              sessionId: sessionId, index: 1, on: true);
-        }
-        for (var attempt = 0; isActive() && index < 0 && attempt < 40; attempt++) {
-          await Future<void>.delayed(const Duration(milliseconds: 300));
-          index = virtualIndex();
-        }
-      }
-      if (!isActive()) return false;
-      if (index < 0) {
-        showToast(translate('Could not prepare the 1080p virtual display'));
-        return false;
-      }
-
-      if (creatingAmyuni) {
-        await bind.sessionSetFlutterOption(
-            sessionId: sessionId, k: _auto1080pDisplayOption, v: knownName);
-        if (!isActive()) return false;
-        index = virtualIndex();
-        if (index < 0) return false;
-      }
-      openMonitorInTheSameTab(index, ffi, _pi);
-      final display = _pi.displays[index];
-      if (display.width != 1920 || display.height != 1080) {
-        await bind.sessionChangeResolution(
-            sessionId: sessionId, display: index, width: 1920, height: 1080);
-        for (var attempt = 0; attempt < 25 && isActive(); attempt++) {
-          if (_pi.currentDisplay != index || index >= _pi.displays.length) {
-            return false;
-          }
-          final current = _pi.displays[index];
-          if (current.width == 1920 && current.height == 1080) return true;
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-        if (isActive()) {
-          showToast(translate('Could not prepare the 1080p virtual display'));
-        }
-        return false;
-      }
-      return true;
-    } catch (error) {
-      debugPrint('Could not prepare the 1080p virtual display: $error');
-      if (!ffi.closed) {
-        showToast(translate('Could not prepare the 1080p virtual display'));
-      }
-      return false;
-    } finally {
-      _preparing1080p = false;
+        viewOnly || ffi.connType != ConnType.defaultConn) return;
+    final activeMode = PrivacyModeState.find(ffi.id).value;
+    if ((enabled && activeMode.isEmpty) ||
+        (!enabled && activeMode == _singleDisplayImpl)) {
+      bind.sessionTogglePrivacyMode(
+          sessionId: sessionId, implKey: _singleDisplayImpl, on: enabled);
     }
   }
   int? pendingMonitorRestore;
@@ -1617,7 +1527,7 @@ class FfiModel with ChangeNotifier {
         auto1080p.value = await bind.sessionGetFlutterOption(
                 sessionId: sessionId, k: _auto1080pOption) ==
             'Y';
-        if (auto1080p.value && await _prepare1080pDisplay()) return;
+        if (auto1080p.value) await setAuto1080p(true);
       }
       tryUseAllMyDisplaysForTheRemoteSession(peerId);
     }

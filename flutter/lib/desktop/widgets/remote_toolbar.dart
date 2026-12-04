@@ -1779,7 +1779,7 @@ class _DisplayMenuState extends State<_DisplayMenu> {
                       }
                     : null,
                 ffi: ffi,
-                child: Text(translate('Use 1080p virtual display on connect')),
+                child: Text(translate('Use single virtual display on connect')),
               )),
         if (showVirtualDisplayMenu(ffi) && ffi.connType == ConnType.defaultConn)
           _SubmenuButton(
