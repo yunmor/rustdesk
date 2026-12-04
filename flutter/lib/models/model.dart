@@ -127,7 +127,7 @@ class FfiModel with ChangeNotifier {
     if (ffi == null || ffi.closed || !supportsAuto1080p || !keyboard ||
         viewOnly || ffi.connType != ConnType.defaultConn) return;
     final activeMode = PrivacyModeState.find(ffi.id).value;
-    if ((enabled && activeMode.isEmpty) ||
+    if ((enabled && (activeMode.isEmpty || activeMode == _singleDisplayImpl)) ||
         (!enabled && activeMode == _singleDisplayImpl)) {
       bind.sessionTogglePrivacyMode(
           sessionId: sessionId, implKey: _singleDisplayImpl, on: enabled);
